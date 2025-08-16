@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	ADDRESS = "0.0.0.0"
-	PORT    = 4221
+	Address = "0.0.0.0"
+	Port    = 4221
 )
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 	})
 	logger := slog.New(handler)
 
-	srv := server.New(logger, ADDRESS, PORT)
+	srv := server.New(logger, Address, Port)
 	go func() {
 		err := srv.Start(ctx)
 		if err != nil {
