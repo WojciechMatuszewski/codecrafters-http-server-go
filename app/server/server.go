@@ -160,7 +160,7 @@ type headers map[string]string
 func (h headers) String() string {
 	output := ""
 	for key, value := range h {
-		output += fmt.Sprintf("%v:%v\n", key, value)
+		output += fmt.Sprintf("%v:%v\r\n", key, value)
 	}
 	output += "\r\n"
 	return output
