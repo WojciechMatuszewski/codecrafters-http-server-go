@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +21,7 @@ type Server struct {
 }
 
 func New(ctx context.Context, logger *slog.Logger, host string, port string) (*Server, error) {
+
 	cfg := net.ListenConfig{}
 	listener, err := cfg.Listen(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
@@ -69,11 +72,20 @@ func (s *Server) handleConnection(conn net.Conn) error {
 		return err
 	}
 
-	respHeaders := headers{"Content-Length": "0"}
+	pattern, err := regexp.Compile(`^/echo/(?P<str>\w+)/?$`)
+	if err != nil {
+		return err
+	}
+	matches := pattern.FindStringSubmatch(req.Path)
+	if len(matches) != 0 {
+		value := matches[pattern.SubexpIndex("str")]
+		return s.respond(conn, ok(headers{"Content-Type": "text/plain"}, []byte(value)))
+	}
+
 	if req.Path != "/" {
-		return s.respond(conn, notFoundResponse(respHeaders))
+		return s.respond(conn, notFound(nil, nil))
 	} else {
-		return s.respond(conn, okResponse(respHeaders))
+		return s.respond(conn, ok(nil, nil))
 	}
 }
 
@@ -96,6 +108,10 @@ type request struct {
 	HTTPVersion string
 
 	Headers headers
+
+	Body []byte
+
+	pathValues map[string]string
 }
 
 func readRequest(conn net.Conn) (request, error) {
@@ -114,7 +130,11 @@ func readRequest(conn net.Conn) (request, error) {
 		Method:      requestLine[0],
 		Path:        requestLine[1],
 		HTTPVersion: requestLine[2],
-		Headers:     nil,
+
+		Headers: headers{},
+		Body:    nil,
+
+		pathValues: make(map[string]string),
 	}
 
 	return req, nil
@@ -125,22 +145,31 @@ const HTTPVersion = "HTTP/1.1"
 type response struct {
 	StatusCode int
 	Reason     string
-	Headers    headers
+
+	Headers headers
+
+	Body []byte
 }
 
-func notFoundResponse(headers headers) response {
+func notFound(headers headers, body []byte) response {
 	return response{
 		StatusCode: 404,
 		Reason:     "Not Found",
 		Headers:    headers,
+		Body:       body,
 	}
 }
 
-func okResponse(headers headers) response {
+func ok(headers headers, body []byte) response {
+	if body != nil {
+		headers["Content-Length"] = strconv.Itoa(len(string(body)))
+	}
+
 	return response{
 		StatusCode: 200,
 		Reason:     "OK",
 		Headers:    headers,
+		Body:       body,
 	}
 }
 
@@ -151,7 +180,14 @@ func (r response) String() string {
 	output += fmt.Sprintf("%v ", r.StatusCode)
 	output += fmt.Sprintf("%v", r.Reason)
 	output += "\r\n"
+
 	output += r.Headers.String()
+	output += "\r\n"
+
+	if r.Body != nil {
+		output += string(r.Body)
+	}
+
 	return output
 }
 
@@ -162,6 +198,5 @@ func (h headers) String() string {
 	for key, value := range h {
 		output += fmt.Sprintf("%v:%v\r\n", key, value)
 	}
-	output += "\r\n"
 	return output
 }
