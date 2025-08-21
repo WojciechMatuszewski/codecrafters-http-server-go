@@ -1,12 +1,10 @@
 package server_test
 
 import (
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"testing"
 
 	"github.com/codecrafters-io/http-server-starter-go/app/server"
@@ -17,6 +15,10 @@ func TestServer(t *testing.T) {
 	t.Run("/ responds with 200 status code", func(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
+
+		srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
+			return server.OkResponse(nil), nil
+		})
 
 		go srv.Serve()
 
@@ -41,9 +43,14 @@ func TestServer(t *testing.T) {
 		assert.Equal(t, 404, resp.StatusCode)
 	})
 
-	t.Run("echo path", func(t *testing.T) {
+	t.Run("returns value of the path param", func(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
+
+		srv.HandleFunc("GET", "/echo/:param", func(request server.Request) (server.Response, error) {
+			param := request.PathParams.MustGet("param")
+			return server.OkResponse([]byte(param)), nil
+		})
 
 		go srv.Serve()
 
@@ -60,40 +67,39 @@ func TestServer(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		assert.Equal(t, "bar", string(body))
 	})
+
+	t.Run("returns value of a header", func(t *testing.T) {
+		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
+		assert.NoError(t, err)
+
+		srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
+			header := request.Headers.MustGet("User-Agent")
+			return server.OkResponse([]byte(header)), nil
+		})
+
+		go srv.Serve()
+
+		u, err := url.JoinPath(srv.URL(), "/")
+		assert.NoError(t, err)
+
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		assert.NoError(t, err)
+		req.Header.Set("User-Agent", "foobar/1.2.3")
+
+		resp, err := http.DefaultClient.Do(req)
+
+		assert.NoError(t, err)
+		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, "12", resp.Header.Get("Content-Length"))
+		assert.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
+
+		body, _ := io.ReadAll(resp.Body)
+		assert.Equal(t, "foobar/1.2.3", string(body))
+	})
 }
 
 func TestScanner(t *testing.T) {
 	t.Run("Works", func(t *testing.T) {
-		// pattern, err := regexp.Compile(`^/\w/(?P<str>\w+)$`)
-		pattern, err := regexp.Compile(`^/\w+/(?P<str>\w+)/?$`)
-		fmt.Println(err, pattern)
 
-		matches := pattern.FindStringSubmatch("/foo")
-
-		idx := pattern.SubexpIndex("str")
-		fmt.Println(matches[idx])
-
-		// match := pattern.MatchString("/foo/bar")
-
-		// input := "GET /index.html HTTP/1.1\r\nHost: localhost:4221\r\nUser-Agent: curl/7.64.1\r\nAccept: */*\r\n\r\n"
-		// buffer := bytes.NewBuffer([]byte(input))
-
-		// reader := bufio.NewReader(buffer)
-
-		// rawRequestLine, _, err := reader.ReadLine()
-		// assert.NoError(t, err)
-
-		// requestLine := string(rawRequestLine)
-		// fmt.Println(output)
-
-		// fmt.Println(string(requestLine))
-
-		// headers, _, err := reader.ReadLine()
-		// assert.NoError(t, err)
-
-		// body, _, err := reader.ReadLine()
-		// assert.NoError(t, err)
-
-		// fmt.Println(string(requestLine), string(headers), "body", string(body))
 	})
 }

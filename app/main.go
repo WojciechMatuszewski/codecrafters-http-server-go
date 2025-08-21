@@ -28,6 +28,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
+
 	go srv.Serve()
 
 	<-ctx.Done()
