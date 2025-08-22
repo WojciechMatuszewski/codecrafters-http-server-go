@@ -36,7 +36,7 @@ func main() {
 		param := request.PathParams.MustGet("param")
 		return server.OkResponse([]byte(param)), nil
 	})
-	srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
+	srv.HandleFunc("GET", "/user-agent", func(request server.Request) (server.Response, error) {
 		header := request.Headers.MustGet("User-Agent")
 		return server.OkResponse([]byte(header)), nil
 	})
