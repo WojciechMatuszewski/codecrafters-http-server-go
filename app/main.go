@@ -29,6 +29,18 @@ func main() {
 		panic(err)
 	}
 
+	srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
+		return server.OkResponse(nil), nil
+	})
+	srv.HandleFunc("GET", "/echo/:param", func(request server.Request) (server.Response, error) {
+		param := request.PathParams.MustGet("param")
+		return server.OkResponse([]byte(param)), nil
+	})
+	srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
+		header := request.Headers.MustGet("User-Agent")
+		return server.OkResponse([]byte(header)), nil
+	})
+
 	go srv.Serve()
 
 	<-ctx.Done()
