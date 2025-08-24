@@ -2,9 +2,14 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"syscall"
 
 	"github.com/codecrafters-io/http-server-starter-go/app/server"
@@ -15,10 +20,20 @@ const (
 	Port = "4221"
 )
 
+var dirFlag = flag.String("directory", "/tmp/", "directory for files")
+
 func main() {
+	flag.Parse()
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	go run(ctx, *dirFlag)
+
+	<-ctx.Done()
+}
+
+func run(ctx context.Context, dir string) {
 	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	})
@@ -29,19 +44,36 @@ func main() {
 		panic(err)
 	}
 
-	srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
-		return server.OkResponse(nil), nil
-	})
-	srv.HandleFunc("GET", "/echo/:param", func(request server.Request) (server.Response, error) {
-		param := request.PathParams.MustGet("param")
-		return server.OkResponse([]byte(param)), nil
-	})
-	srv.HandleFunc("GET", "/user-agent", func(request server.Request) (server.Response, error) {
-		header := request.Headers.MustGet("User-Agent")
-		return server.OkResponse([]byte(header)), nil
+	srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+		w.Write(nil)
 	})
 
-	go srv.Serve()
+	srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.PathValue("param"))
+	})
 
-	<-ctx.Done()
+	srv.HandleFunc("GET", "/user-agent", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.Header.Get("User-Agent"))
+	})
+
+	srv.HandleFunc("GET", "/files/:filename", func(w http.ResponseWriter, r *http.Request) {
+		fPath := path.Join(dir, r.PathValue("filename"))
+		_, err := os.Stat(fPath)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+
+		f, err := os.Open(fPath)
+		if err != nil {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+		defer f.Close()
+
+		w.Header().Set("Content-Type", "application/octet-stream")
+
+		io.Copy(w, f)
+	})
+
+	srv.Serve()
 }

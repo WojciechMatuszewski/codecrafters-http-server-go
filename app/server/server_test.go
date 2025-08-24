@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,8 +17,8 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
-			return server.OkResponse(nil), nil
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+			w.Write(nil)
 		})
 
 		go srv.Serve()
@@ -47,9 +48,8 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/echo/:param", func(request server.Request) (server.Response, error) {
-			param := request.PathParams.MustGet("param")
-			return server.OkResponse([]byte(param)), nil
+		srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, r.PathValue("param"))
 		})
 
 		go srv.Serve()
@@ -72,9 +72,8 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/", func(request server.Request) (server.Response, error) {
-			header := request.Headers.MustGet("User-Agent")
-			return server.OkResponse([]byte(header)), nil
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, r.Header.Get("User-Agent"))
 		})
 
 		go srv.Serve()
@@ -96,10 +95,22 @@ func TestServer(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		assert.Equal(t, "foobar/1.2.3", string(body))
 	})
-}
 
-func TestScanner(t *testing.T) {
-	t.Run("Works", func(t *testing.T) {
+	t.Run("can set custom content type", func(t *testing.T) {
+		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
+		assert.NoError(t, err)
 
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte("{\"foo\": \"bar\"}"))
+		})
+
+		go srv.Serve()
+
+		resp, err := http.Get(srv.URL())
+
+		assert.NoError(t, err)
+		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
 	})
 }
