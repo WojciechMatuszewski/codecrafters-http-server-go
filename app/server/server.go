@@ -23,7 +23,6 @@ type Server struct {
 }
 
 func New(ctx context.Context, logger *slog.Logger, host string, port string) (*Server, error) {
-
 	cfg := net.ListenConfig{}
 	listener, err := cfg.Listen(ctx, "tcp", net.JoinHostPort(host, port))
 	if err != nil {
@@ -92,6 +91,10 @@ func (s *Server) handleConnection(conn net.Conn) error {
 
 	var foundHandlerFunc HandlerFunc
 	for _, handler := range s.handlers {
+		if req.Method != handler.method {
+			continue
+		}
+
 		pattern := urlpath.New(handler.pattern)
 
 		match, matches := pattern.Match(req.URL.Path)
@@ -114,50 +117,16 @@ func (s *Server) handleConnection(conn net.Conn) error {
 		return nil
 	}
 
+	// TODO: Handle panics here.
+	// Close the body?
 	foundHandlerFunc(w, req)
+
 	return nil
 }
 
 func (s *Server) readRequest(conn net.Conn) (*http.Request, error) {
 	r := bufio.NewReader(conn)
 	return http.ReadRequest(r)
-	// rawRequestLine, _, err := r.ReadLine()
-	// if err != nil {
-	// 	return nil, err
-	// }
-
-	// requestLine := strings.Split(string(rawRequestLine), " ")
-	// if len(requestLine) < 3 {
-	// 	return nil, errors.New("malformed request line")
-	// }
-	// method := requestLine[0]
-	// path := requestLine[1]
-	// // httpVersion := requestLine[2]
-
-	// headers := make(map[string]string)
-	// for {
-	// 	rawHeaderLine, _, err := r.ReadLine()
-	// 	if err != nil {
-	// 		break
-	// 	}
-
-	// 	key, value, ok := strings.Cut(string(rawHeaderLine), ":")
-	// 	if !ok {
-	// 		break
-	// 	}
-
-	// 	headers[key] = value
-	// }
-
-	// req, err := http.NewRequest(method, path, nil)
-	// if err != nil {
-	// 	return nil, fmt.Errorf("could not construct request: %w", err)
-	// }
-	// for key, value := range headers {
-	// 	req.Header.Set(key, value)
-	// }
-
-	// return req, nil
 }
 
 type responseWriter struct {
@@ -211,143 +180,3 @@ func (r *responseWriter) WriteHeader(statusCode int) {
 	r.code = statusCode
 	r.wroteHeader = true
 }
-
-// func (s *Server) respond(conn net.Conn, resp Response) error {
-// 	output := resp.String()
-
-// 	s.logger.Info("writing response", "response", output)
-
-// 	_, err := conn.Write([]byte(output))
-// 	if err != nil {
-// 		return err
-// 	}
-
-// 	return nil
-// }
-
-// type PathParams struct {
-// 	entries map[string]string
-// }
-
-// func NewPathParams(entries map[string]string) PathParams {
-// 	return PathParams{entries: entries}
-// }
-
-// func (p PathParams) MustGet(key string) string {
-// 	value, found := p.entries[key]
-// 	if !found {
-// 		panic(fmt.Errorf("key not found in path params: %v", key))
-// 	}
-
-// 	return value
-// }
-
-// type Request struct {
-// 	Method      string
-// 	Path        string
-// 	HTTPVersion string
-// 	Headers     Headers
-// 	Body        []byte
-
-// 	PathParams PathParams
-// }
-
-// const HTTPVersion = "HTTP/1.1"
-
-// type Response struct {
-// 	StatusCode int
-// 	Reason     string
-// 	Headers    Headers
-// 	Body       []byte
-// }
-
-// func NotFoundResponse(body []byte) Response {
-// 	headers := NewHeaders(make(map[string]string))
-
-// 	return Response{
-// 		StatusCode: 404,
-// 		Reason:     "Not Found",
-// 		Headers:    headers,
-// 		Body:       body,
-// 	}
-// }
-
-// func OkResponse(body []byte) Response {
-// 	headers := NewHeaders(make(map[string]string))
-
-// 	if body != nil {
-// 		headers.Set("Content-Length", strconv.Itoa(len(body)))
-// 		headers.Set("Content-Type", "text/plain")
-// 	}
-
-// 	return Response{
-// 		StatusCode: 200,
-// 		Reason:     "OK",
-// 		Headers:    headers,
-// 		Body:       body,
-// 	}
-// }
-
-// func ServerFailureResponse(body []byte) Response {
-// 	headers := NewHeaders(make(map[string]string))
-
-// 	if body != nil {
-// 		headers.Set("Content-Length", strconv.Itoa(len(body)))
-// 		headers.Set("Content-Type", "text/plain")
-// 	}
-
-// 	return Response{
-// 		StatusCode: 500,
-// 		Reason:     "INTERNAL_SERVER_ERROR",
-// 		Headers:    headers,
-// 		Body:       body,
-// 	}
-// }
-
-// func (r Response) String() string {
-// 	output := ""
-
-// 	output += fmt.Sprintf("%v ", HTTPVersion)
-// 	output += fmt.Sprintf("%v ", r.StatusCode)
-// 	output += fmt.Sprintf("%v", r.Reason)
-// 	output += "\r\n"
-
-// 	output += r.Headers.String()
-// 	output += "\r\n"
-
-// 	if r.Body != nil {
-// 		output += string(r.Body)
-// 	}
-
-// 	return output
-// }
-
-// type Headers struct {
-// 	entries map[string]string
-// }
-
-// func NewHeaders(entries map[string]string) Headers {
-// 	return Headers{entries: entries}
-// }
-
-// func (h Headers) String() string {
-// 	output := ""
-// 	for key, value := range h.entries {
-// 		output += fmt.Sprintf("%v: %v\r\n", key, value)
-// 	}
-
-// 	return output
-// }
-
-// func (h Headers) Set(key string, value string) {
-// 	h.entries[key] = value
-// }
-
-// func (h Headers) MustGet(key string) string {
-// 	value, found := h.entries[key]
-// 	if !found {
-// 		panic(fmt.Errorf("header key not found: %v", key))
-// 	}
-
-// 	return value
-// }

@@ -75,5 +75,23 @@ func run(ctx context.Context, dir string) {
 		io.Copy(w, f)
 	})
 
+	srv.HandleFunc("POST", "/files/:filename", func(w http.ResponseWriter, r *http.Request) {
+		fPath := path.Join(dir, r.PathValue("filename"))
+
+		f, err := os.Create(fPath)
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+
+		_, err = io.Copy(f, r.Body)
+		if err != nil {
+			panic(err)
+		}
+
+		w.WriteHeader(http.StatusCreated)
+		w.Write(nil)
+	})
+
 	srv.Serve()
 }
