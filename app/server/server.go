@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
+	"strings"
 
 	"github.com/ucarion/urlpath"
 )
@@ -181,8 +182,7 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 		rw.header.Set("Content-Type", "text/plain")
 	}
 
-	encoding := rw.req.Header.Get("Accept-Encoding")
-	if encoding == "gzip" {
+	if isGzipEncoding(rw.req) {
 		rw.header.Set("Content-Encoding", "gzip")
 	}
 
@@ -208,4 +208,23 @@ func (rw *responseWriter) WriteHeader(statusCode int) {
 	rw.status = http.StatusText(statusCode)
 	rw.code = statusCode
 	rw.wroteHeader = true
+}
+
+func isGzipEncoding(req *http.Request) bool {
+	encoding := req.Header.Get("Accept-Encoding")
+	if encoding == "" {
+		return false
+	}
+
+	if encoding == "gzip" {
+		return true
+	}
+
+	encodings := strings.Split(encoding, ",")
+	for _, enc := range encodings {
+		if strings.TrimSpace(enc) == "gzip" {
+			return true
+		}
+	}
+	return false
 }
