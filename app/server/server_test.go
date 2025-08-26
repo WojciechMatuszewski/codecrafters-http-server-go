@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,8 +18,9 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
 			w.Write(nil)
+			return nil
 		})
 
 		go srv.Serve()
@@ -26,7 +28,7 @@ func TestServer(t *testing.T) {
 		resp, err := http.Get(srv.URL())
 
 		assert.NoError(t, err)
-		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 
 	t.Run("Random path responds with 404", func(t *testing.T) {
@@ -41,15 +43,16 @@ func TestServer(t *testing.T) {
 		resp, err := http.Get(u)
 
 		assert.NoError(t, err)
-		assert.Equal(t, 404, resp.StatusCode)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	})
 
 	t.Run("returns value of the path param", func(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) {
+		srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) error {
 			fmt.Fprint(w, r.PathValue("param"))
+			return nil
 		})
 
 		go srv.Serve()
@@ -60,7 +63,7 @@ func TestServer(t *testing.T) {
 		resp, err := http.Get(u)
 
 		assert.NoError(t, err)
-		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "3", resp.Header.Get("Content-Length"))
 		assert.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
 
@@ -72,8 +75,9 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
 			fmt.Fprint(w, r.Header.Get("User-Agent"))
+			return nil
 		})
 
 		go srv.Serve()
@@ -88,7 +92,7 @@ func TestServer(t *testing.T) {
 		resp, err := http.DefaultClient.Do(req)
 
 		assert.NoError(t, err)
-		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "12", resp.Header.Get("Content-Length"))
 		assert.Equal(t, "text/plain", resp.Header.Get("Content-Type"))
 
@@ -100,9 +104,11 @@ func TestServer(t *testing.T) {
 		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
 		assert.NoError(t, err)
 
-		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte("{\"foo\": \"bar\"}"))
+
+			return nil
 		})
 
 		go srv.Serve()
@@ -110,7 +116,43 @@ func TestServer(t *testing.T) {
 		resp, err := http.Get(srv.URL())
 
 		assert.NoError(t, err)
-		assert.Equal(t, 200, resp.StatusCode)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+	})
+
+	t.Run("handles panic inside handlers", func(t *testing.T) {
+		t.Run("when headers were not sent", func(t *testing.T) {
+			srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
+			assert.NoError(t, err)
+
+			srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
+				panic(errors.New("boom"))
+			})
+
+			go srv.Serve()
+
+			resp, err := http.Get(srv.URL())
+
+			assert.NoError(t, err)
+			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+		})
+
+		t.Run("when headers were already sent", func(t *testing.T) {
+			srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
+			assert.NoError(t, err)
+
+			srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
+				w.Write([]byte("Hi there!"))
+				panic(errors.New("boom"))
+			})
+
+			go srv.Serve()
+
+			resp, err := http.Get(srv.URL())
+
+			assert.NoError(t, err)
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+		})
+
 	})
 }

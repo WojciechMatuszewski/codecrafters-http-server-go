@@ -44,24 +44,27 @@ func run(ctx context.Context, dir string) {
 		panic(err)
 	}
 
-	srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
 		w.Write(nil)
+		return nil
 	})
 
-	srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET", "/echo/:param", func(w http.ResponseWriter, r *http.Request) error {
 		fmt.Fprint(w, r.PathValue("param"))
+		return nil
 	})
 
-	srv.HandleFunc("GET", "/user-agent", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET", "/user-agent", func(w http.ResponseWriter, r *http.Request) error {
 		fmt.Fprint(w, r.Header.Get("User-Agent"))
+		return nil
 	})
 
-	srv.HandleFunc("GET", "/files/:filename", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("GET", "/files/:filename", func(w http.ResponseWriter, r *http.Request) error {
 		fPath := path.Join(dir, r.PathValue("filename"))
 		_, err := os.Stat(fPath)
 		if err != nil {
 			http.NotFound(w, r)
-			return
+			return nil
 		}
 
 		f, err := os.Open(fPath)
@@ -72,25 +75,27 @@ func run(ctx context.Context, dir string) {
 
 		w.Header().Set("Content-Type", "application/octet-stream")
 
-		io.Copy(w, f)
+		_, err = io.Copy(w, f)
+		return err
 	})
 
-	srv.HandleFunc("POST", "/files/:filename", func(w http.ResponseWriter, r *http.Request) {
+	srv.HandleFunc("POST", "/files/:filename", func(w http.ResponseWriter, r *http.Request) error {
 		fPath := path.Join(dir, r.PathValue("filename"))
 
 		f, err := os.Create(fPath)
 		if err != nil {
-			panic(err)
+			return err
 		}
 		defer f.Close()
 
 		_, err = io.Copy(f, r.Body)
 		if err != nil {
-			panic(err)
+			return err
 		}
 
 		w.WriteHeader(http.StatusCreated)
 		w.Write(nil)
+		return nil
 	})
 
 	srv.Serve()

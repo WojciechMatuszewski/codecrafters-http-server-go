@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime/debug"
 
 	"github.com/ucarion/urlpath"
 )
@@ -46,7 +47,7 @@ type Handler struct {
 	pattern string
 }
 
-type HandlerFunc func(w http.ResponseWriter, r *http.Request)
+type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
 
 func (s *Server) HandleFunc(method string, pattern string, fn HandlerFunc) {
 	s.handlers = append(s.handlers, Handler{
@@ -73,7 +74,13 @@ func (s *Server) Serve() error {
 		}
 
 		s.logger.Info("accepted connection", "remote", conn.RemoteAddr().String())
-		go s.handleConnection(conn)
+
+		go func(conn net.Conn) {
+			err := s.handleConnection(conn)
+			if err != nil {
+				s.logger.Error("error handling connection", "error", err)
+			}
+		}(conn)
 	}
 }
 
@@ -86,8 +93,9 @@ func (s *Server) handleConnection(conn net.Conn) error {
 
 	req, err := s.readRequest(conn)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to handle connection: %w", err)
 	}
+	defer req.Body.Close()
 
 	var foundHandlerFunc HandlerFunc
 	for _, handler := range s.handlers {
@@ -111,15 +119,30 @@ func (s *Server) handleConnection(conn net.Conn) error {
 		break
 	}
 
-	w := &responseWriter{conn: conn, header: http.Header{}}
+	w := &responseWriter{conn: conn, req: req, header: http.Header{}}
 	if foundHandlerFunc == nil {
 		http.NotFound(w, req)
 		return nil
 	}
 
-	// TODO: Handle panics here.
-	// Close the body?
-	foundHandlerFunc(w, req)
+	defer func(w *responseWriter) {
+		r := recover()
+		if r != nil {
+			s.logger.Error("panic in handler", "panic", r, "stack", string(debug.Stack()))
+			if !w.wroteHeader {
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			}
+		}
+	}(w)
+
+	err = foundHandlerFunc(w, req)
+	if err != nil {
+		if !w.wroteHeader {
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+
+		return fmt.Errorf("failure in the handler: %w", err)
+	}
 
 	return nil
 }
@@ -131,40 +154,46 @@ func (s *Server) readRequest(conn net.Conn) (*http.Request, error) {
 
 type responseWriter struct {
 	http.ResponseWriter
+
 	conn net.Conn
+	req  *http.Request
 
 	header      http.Header
 	wroteHeader bool
-
-	status string
-	code   int
+	status      string
+	code        int
 }
 
-func (r *responseWriter) Header() http.Header {
-	return r.header
+func (rw *responseWriter) Header() http.Header {
+	return rw.header
 }
 
-func (r *responseWriter) Write(b []byte) (int, error) {
+func (rw *responseWriter) Write(b []byte) (int, error) {
 	if b != nil {
-		r.header.Set("Content-Length", fmt.Sprintf("%d", len(b)))
+		rw.header.Set("Content-Length", fmt.Sprintf("%d", len(b)))
 	}
 
-	if !r.wroteHeader {
-		r.WriteHeader(http.StatusOK)
+	if !rw.wroteHeader {
+		rw.WriteHeader(http.StatusOK)
 	}
 
-	if r.header.Get("Content-Type") == "" {
-		r.header.Set("Content-Type", "text/plain")
+	if rw.header.Get("Content-Type") == "" {
+		rw.header.Set("Content-Type", "text/plain")
+	}
+
+	encoding := rw.req.Header.Get("Accept-Encoding")
+	if encoding == "gzip" {
+		rw.header.Set("Content-Encoding", "gzip")
 	}
 
 	output := bytes.NewBuffer([]byte{})
 
 	output.WriteString(fmt.Sprintf("%v ", "HTTP/1.1"))
-	output.WriteString(fmt.Sprintf("%v ", r.code))
-	output.WriteString(fmt.Sprintf("%v", r.status))
+	output.WriteString(fmt.Sprintf("%v ", rw.code))
+	output.WriteString(fmt.Sprintf("%v", rw.status))
 	output.WriteString("\r\n")
 
-	r.Header().WriteSubset(output, nil)
+	rw.Header().WriteSubset(output, nil)
 
 	output.WriteString("\r\n")
 
@@ -172,11 +201,11 @@ func (r *responseWriter) Write(b []byte) (int, error) {
 		output.Write(b)
 	}
 
-	return r.conn.Write(output.Bytes())
+	return rw.conn.Write(output.Bytes())
 }
 
-func (r *responseWriter) WriteHeader(statusCode int) {
-	r.status = http.StatusText(statusCode)
-	r.code = statusCode
-	r.wroteHeader = true
+func (rw *responseWriter) WriteHeader(statusCode int) {
+	rw.status = http.StatusText(statusCode)
+	rw.code = statusCode
+	rw.wroteHeader = true
 }
