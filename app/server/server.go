@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -169,11 +170,7 @@ func (rw *responseWriter) Header() http.Header {
 	return rw.header
 }
 
-func (rw *responseWriter) Write(b []byte) (int, error) {
-	if b != nil {
-		rw.header.Set("Content-Length", fmt.Sprintf("%d", len(b)))
-	}
-
+func (rw *responseWriter) Write(payload []byte) (int, error) {
 	if !rw.wroteHeader {
 		rw.WriteHeader(http.StatusOK)
 	}
@@ -182,8 +179,18 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 		rw.header.Set("Content-Type", "text/plain")
 	}
 
-	if isGzipEncoding(rw.req) {
+	respBody, encoded, err := getResponseBody(rw.req, payload)
+	if err != nil {
+		return 0, err
+	}
+
+	if encoded {
 		rw.header.Set("Content-Encoding", "gzip")
+	}
+
+	if respBody != nil {
+		length := fmt.Sprintf("%d", len(respBody))
+		rw.header.Set("Content-Length", length)
 	}
 
 	output := bytes.NewBuffer([]byte{})
@@ -197,8 +204,8 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 
 	output.WriteString("\r\n")
 
-	if b != nil {
-		output.Write(b)
+	if respBody != nil {
+		output.Write(respBody)
 	}
 
 	return rw.conn.Write(output.Bytes())
@@ -210,7 +217,31 @@ func (rw *responseWriter) WriteHeader(statusCode int) {
 	rw.wroteHeader = true
 }
 
-func isGzipEncoding(req *http.Request) bool {
+func getResponseBody(req *http.Request, payload []byte) ([]byte, bool, error) {
+	if !acceptsGzipEncoding(req) {
+		return payload, false, nil
+	}
+
+	if payload == nil {
+		return payload, false, nil
+	}
+
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	_, err := gw.Write(payload)
+	if err != nil {
+		return nil, false, err
+	}
+
+	err = gw.Close()
+	if err != nil {
+		return nil, false, err
+	}
+
+	return buf.Bytes(), true, nil
+}
+
+func acceptsGzipEncoding(req *http.Request) bool {
 	encoding := req.Header.Get("Accept-Encoding")
 	if encoding == "" {
 		return false

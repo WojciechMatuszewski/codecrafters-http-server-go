@@ -25,7 +25,11 @@ func TestServer(t *testing.T) {
 
 		go srv.Serve()
 
-		resp, err := http.Get(srv.URL())
+		req, err := http.NewRequest(http.MethodGet, srv.URL(), nil)
+		assert.NoError(t, err)
+
+		client := compressionDisabledClient()
+		resp, err := client.Do(req)
 
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -37,10 +41,14 @@ func TestServer(t *testing.T) {
 
 		go srv.Serve()
 
-		u, err := url.JoinPath(srv.URL(), "/foo/bar")
+		path, err := url.JoinPath(srv.URL(), "/foo/bar")
 		assert.NoError(t, err)
 
-		resp, err := http.Get(u)
+		req, err := http.NewRequest(http.MethodGet, path, nil)
+		assert.NoError(t, err)
+
+		client := compressionDisabledClient()
+		resp, err := client.Do(req)
 
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
@@ -60,7 +68,11 @@ func TestServer(t *testing.T) {
 		u, err := url.JoinPath(srv.URL(), "/echo/bar")
 		assert.NoError(t, err)
 
-		resp, err := http.Get(u)
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		assert.NoError(t, err)
+
+		client := compressionDisabledClient()
+		resp, err := client.Do(req)
 
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -89,7 +101,8 @@ func TestServer(t *testing.T) {
 		assert.NoError(t, err)
 		req.Header.Set("User-Agent", "foobar/1.2.3")
 
-		resp, err := http.DefaultClient.Do(req)
+		client := compressionDisabledClient()
+		resp, err := client.Do(req)
 
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -113,11 +126,44 @@ func TestServer(t *testing.T) {
 
 		go srv.Serve()
 
-		resp, err := http.Get(srv.URL())
+		req, err := http.NewRequest(http.MethodGet, srv.URL(), nil)
+		assert.NoError(t, err)
+
+		client := compressionDisabledClient()
+		resp, err := client.Do(req)
 
 		assert.NoError(t, err)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+	})
+
+	t.Run("encodes the response", func(t *testing.T) {
+		srv, err := server.New(t.Context(), slog.Default(), "127.0.0.1", "0")
+		assert.NoError(t, err)
+
+		rawExpected := []byte("{\"foo\": \"bar\"}")
+
+		srv.HandleFunc("GET", "/", func(w http.ResponseWriter, r *http.Request) error {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(rawExpected)
+
+			return nil
+		})
+
+		go srv.Serve()
+
+		resp, err := http.Get(srv.URL())
+		assert.NoError(t, err)
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+		assert.Equal(t, true, resp.Uncompressed)
+
+		rawGot, err := io.ReadAll(resp.Body)
+		assert.NoError(t, err)
+
+		assert.Equal(t, string(rawExpected), string(rawGot))
 	})
 
 	t.Run("handles panic inside handlers", func(t *testing.T) {
@@ -131,7 +177,11 @@ func TestServer(t *testing.T) {
 
 			go srv.Serve()
 
-			resp, err := http.Get(srv.URL())
+			req, err := http.NewRequest(http.MethodGet, srv.URL(), nil)
+			assert.NoError(t, err)
+
+			client := compressionDisabledClient()
+			resp, err := client.Do(req)
 
 			assert.NoError(t, err)
 			assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
@@ -148,11 +198,21 @@ func TestServer(t *testing.T) {
 
 			go srv.Serve()
 
-			resp, err := http.Get(srv.URL())
+			req, err := http.NewRequest(http.MethodGet, srv.URL(), nil)
+			assert.NoError(t, err)
+
+			client := compressionDisabledClient()
+			resp, err := client.Do(req)
 
 			assert.NoError(t, err)
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 		})
 
 	})
+}
+
+func compressionDisabledClient() *http.Client {
+	transport := &http.Transport{DisableCompression: true}
+	client := &http.Client{Transport: transport}
+	return client
 }
