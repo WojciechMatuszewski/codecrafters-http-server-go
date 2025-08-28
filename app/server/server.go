@@ -83,10 +83,14 @@ func (s *Server) Serve() error {
 				if err != nil {
 					s.logger.Error("error handling connection", "error", err)
 					conn.Close()
+
 					break
 				}
+
 				if close {
+					s.logger.Info("closing connection", "remote", conn.RemoteAddr().String())
 					conn.Close()
+
 					break
 				}
 			}
@@ -197,6 +201,10 @@ func (rw *responseWriter) Write(payload []byte) (int, error) {
 	if respBody != nil {
 		length := fmt.Sprintf("%d", len(respBody))
 		rw.header.Set("Content-Length", length)
+	}
+
+	if rw.req.Close {
+		rw.header.Set("Connection", "close")
 	}
 
 	output := bytes.NewBuffer([]byte{})
