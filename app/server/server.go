@@ -78,9 +78,17 @@ func (s *Server) Serve() error {
 		s.logger.Info("accepted connection", "remote", conn.RemoteAddr().String())
 
 		go func(conn net.Conn) {
-			err := s.handleConnection(conn)
-			if err != nil {
-				s.logger.Error("error handling connection", "error", err)
+			for {
+				close, err := s.handleConnection(conn)
+				if err != nil {
+					s.logger.Error("error handling connection", "error", err)
+					conn.Close()
+					break
+				}
+				if close {
+					conn.Close()
+					break
+				}
 			}
 		}(conn)
 	}
@@ -90,12 +98,10 @@ func (s *Server) URL() string {
 	return fmt.Sprintf("http://%s/", s.listener.Addr().String())
 }
 
-func (s *Server) handleConnection(conn net.Conn) error {
-	defer conn.Close()
-
+func (s *Server) handleConnection(conn net.Conn) (bool, error) {
 	req, err := s.readRequest(conn)
 	if err != nil {
-		return fmt.Errorf("failed to handle connection: %w", err)
+		return false, fmt.Errorf("failed to handle connection: %w", err)
 	}
 	defer req.Body.Close()
 
@@ -124,7 +130,7 @@ func (s *Server) handleConnection(conn net.Conn) error {
 	w := &responseWriter{conn: conn, req: req, header: http.Header{}}
 	if foundHandlerFunc == nil {
 		http.NotFound(w, req)
-		return nil
+		return req.Close, nil
 	}
 
 	defer func(w *responseWriter) {
@@ -143,10 +149,10 @@ func (s *Server) handleConnection(conn net.Conn) error {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		}
 
-		return fmt.Errorf("failure in the handler: %w", err)
+		return false, fmt.Errorf("failure in the handler: %w", err)
 	}
 
-	return nil
+	return req.Close, nil
 }
 
 func (s *Server) readRequest(conn net.Conn) (*http.Request, error) {
